@@ -4,7 +4,7 @@ A HAL virtual stereo audio driver and menu-bar app for macOS. It routes audio
 to a physical output, adds a ten-band graphic equalizer, and makes macOS's system
 volume controls work with external audio interfaces that do not provide them.
 The app also supports automatic output switching when a configured device
-connects or disconnects.
+connects or disconnects, and recording microphones or system audio to M4A files.
 
 The virtual output appears in macOS as **Equalizer Audio**. Upgrading migrates the
 previous default name, **Proxy Audio Device**, while preserving custom names.
@@ -96,6 +96,53 @@ affects audio routed through Equalizer Audio (or its custom name). Both the upda
 and app must be installed to use the equalizer; building or updating the app
 alone does not update the installed HAL driver.
 
+### Recording
+
+Choose **Record & Transcribe** in the menu-bar menu to open the recorder. Pick a
+source, press **Record**, and press **Stop** to save the file. Sources include:
+
+- **System audio (before equalizer)**: everything apps play to Equalizer Audio, unprocessed.
+- **System audio (after equalizer)**: the same audio after the equalizer and preamp.
+- Every microphone or other input device. Multichannel devices record their first stereo pair.
+
+System audio is recorded before the volume control, so changing or muting the
+volume doesn't affect recordings. The after-equalizer source is silent unless
+the configured output device is running at the same sample rate as Equalizer Audio.
+
+Recordings are saved as AAC in M4A files (48 kHz maximum, 192 kbps stereo or
+128 kbps mono) in `~/Documents/Recordings`. Change the folder in **Settings...**
+under **Recordings folder**. macOS asks for microphone access the first time you
+record, including for system audio, because the app reads it as an input device.
+Closing the recorder window or quitting the app stops and saves an active
+recording. If the input device disconnects or changes format, recording stops
+and the audio captured so far is kept.
+
+The driver provides system audio as a four-channel **input** on the Equalizer
+Audio device: channels 1–2 before the equalizer and channels 3–4 after it. Other
+recording apps can use these channels too. The input can't be selected as the
+system's default input. Recording system audio requires the updated driver;
+older drivers have no input channels, and the recorder only lists microphones.
+
+### Transcription
+
+Check **Transcribe recording** to write a live transcript while you record. You
+can turn it on before recording or partway through; turned on mid-recording, it
+transcribes from that point on. The transcript is saved next to the recording
+with the same name and a `.txt` extension, and lines are added as each sentence is
+finished. Each line starts with its time in the recording, like
+`[00:01:23] Hello everyone.`
+
+Click the disclosure triangle next to **Transcription** to show the live
+transcript. It's hidden by default. While it's shown, resize the window to make
+it taller. Text that's still being recognized is shown in gray until it's
+finalized.
+
+Transcription runs entirely on your Mac using Apple's speech recognition
+(SpeechAnalyzer, macOS 26). Pick the language under **Language**; it defaults to
+your system language. The first time you use a language, macOS downloads its
+speech model, and recording continues while it downloads. Apple's
+transcription doesn't identify different speakers.
+
 ### Audio engine activity
 
 In **Settings...**, **Audio engine activity** controls when the driver keeps
@@ -170,18 +217,23 @@ The app product is **Proxy Audio Device.app**. The Xcode target and shared schem
 retain the name **Proxy Audio Device Settings**. The app's bundle identifier is
 unchanged, so existing EQ and automatic-switching preferences are preserved.
 
-With an Xcode version that no longer supports the project's macOS 10.11
-deployment target, override it for a local build, for example:
+The driver and app require macOS 26 or later. To build without a signing
+certificate:
 
     xcodebuild -project proxyAudioDevice.xcodeproj \
       -scheme "Proxy Audio Device Settings" -configuration Debug \
-      MACOSX_DEPLOYMENT_TARGET=12.0 CODE_SIGNING_ALLOWED=NO build
+      CODE_SIGNING_ALLOWED=NO build
 
 For local builds made with code signing disabled, ad-hoc sign both products
 before installation. Run these commands in the build products directory:
 
     codesign --force --sign - ProxyAudioDevice.driver
-    codesign --force --sign - "Proxy Audio Device.app"
+    codesign --force --sign - --options runtime \
+      --entitlements /path/to/repo/"Proxy Audio Device Settings.entitlements" \
+      "Proxy Audio Device.app"
+
+The app must keep its audio-input entitlement; without it, macOS denies
+microphone access silently and recording can't start.
 
 Keep the original signatures when installing already-signed release artifacts.
 
@@ -194,13 +246,25 @@ The portable equalizer DSP tests can be run without installing the driver:
 Native menu/window/control tests use a mock HAL, so they do not change the
 installed audio driver. They briefly open test windows:
 
-    clang++ -std=c++14 -fobjc-arc -fblocks \
+    clang++ -std=c++14 -fobjc-arc -fblocks -mmacosx-version-min=26.0 \
       -Ishared -IproxyAudioDevice -IproxyAudioDevice/PublicUtility \
       -x objective-c++ tests/EqualizerUITests.mm \
       ProxyAudioDeviceSettings/EqualizerWindowController.mm \
+      ProxyAudioDeviceSettings/AudioRecorder.mm \
+      ProxyAudioDeviceSettings/RecordingWindowController.mm \
       ProxyAudioDeviceSettings/AppDelegate.m \
-      -framework Cocoa -framework CoreAudio -o /tmp/proxy-audio-eq-ui-tests
+      -framework Cocoa -framework CoreAudio -framework AVFoundation \
+      -framework AudioToolbox -o /tmp/proxy-audio-eq-ui-tests
     /tmp/proxy-audio-eq-ui-tests
+
+Recorder source, channel-selection, file-naming, and transcript-format tests don't open audio devices:
+
+    clang++ -std=c++14 -fobjc-arc -fblocks -mmacosx-version-min=26.0 \
+      -x objective-c++ tests/RecordingTests.mm \
+      ProxyAudioDeviceSettings/AudioRecorder.mm \
+      -framework Foundation -framework CoreAudio -framework AVFoundation \
+      -framework AudioToolbox -o /tmp/proxy-audio-recording-tests
+    /tmp/proxy-audio-recording-tests
 
 Driver property and persistence tests also use an isolated mock host/HAL:
 

@@ -589,6 +589,9 @@ OSStatus ProxyAudioDevice::Initialize(AudioServerPlugInDriverRef inDriver, Audio
 
     inputBuffer = new AudioRingBuffer(gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame, 88200);
     workBuffer = new Byte[gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame * kDevice_RingBufferSize * 2];
+    postEqualizerBuffer = new AudioRingBuffer(gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame, 88200);
+    loopbackPreScratch = new Byte[gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame * kDevice_RingBufferSize * 2];
+    loopbackPostScratch = new Byte[gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame * kDevice_RingBufferSize * 2];
 
     initializeOutputDevice();
 
@@ -829,6 +832,7 @@ Boolean ProxyAudioDevice::HasProperty(AudioServerPlugInDriverRef inDriver,
             break;
 
         case kObjectID_Stream_Output:
+        case kObjectID_Stream_Input:
             theAnswer = HasStreamProperty(inDriver, inObjectID, inClientProcessID, inAddress);
             break;
 
@@ -884,6 +888,7 @@ OSStatus ProxyAudioDevice::IsPropertySettable(AudioServerPlugInDriverRef inDrive
             break;
 
         case kObjectID_Stream_Output:
+        case kObjectID_Stream_Input:
             theAnswer = IsStreamPropertySettable(inDriver, inObjectID, inClientProcessID, inAddress, outIsSettable);
             break;
 
@@ -947,6 +952,7 @@ OSStatus ProxyAudioDevice::GetPropertyDataSize(AudioServerPlugInDriverRef inDriv
             break;
 
         case kObjectID_Stream_Output:
+        case kObjectID_Stream_Input:
             theAnswer = GetStreamPropertyDataSize(
                 inDriver, inObjectID, inClientProcessID, inAddress, inQualifierDataSize, inQualifierData, outDataSize);
             break;
@@ -1039,6 +1045,7 @@ OSStatus ProxyAudioDevice::GetPropertyData(AudioServerPlugInDriverRef inDriver,
             break;
 
         case kObjectID_Stream_Output:
+        case kObjectID_Stream_Input:
             theAnswer = GetStreamPropertyData(inDriver,
                                               inObjectID,
                                               inClientProcessID,
@@ -1139,6 +1146,7 @@ OSStatus ProxyAudioDevice::SetPropertyData(AudioServerPlugInDriverRef inDriver,
             break;
 
         case kObjectID_Stream_Output:
+        case kObjectID_Stream_Input:
             theAnswer = SetStreamPropertyData(inDriver,
                                               inObjectID,
                                               inClientProcessID,
@@ -2598,11 +2606,11 @@ OSStatus ProxyAudioDevice::GetDevicePropertyDataSize(AudioServerPlugInDriverRef 
         case kAudioObjectPropertyOwnedObjects:
             switch (inAddress->mScope) {
                 case kAudioObjectPropertyScopeGlobal:
-                    *outDataSize = 8 * sizeof(AudioObjectID);
+                    *outDataSize = 5 * sizeof(AudioObjectID);
                     break;
 
                 case kAudioObjectPropertyScopeInput:
-                    *outDataSize = 4 * sizeof(AudioObjectID);
+                    *outDataSize = 1 * sizeof(AudioObjectID);
                     break;
 
                 case kAudioObjectPropertyScopeOutput:
@@ -2693,7 +2701,7 @@ OSStatus ProxyAudioDevice::GetDevicePropertyDataSize(AudioServerPlugInDriverRef 
 
         case kAudioDevicePropertyPreferredChannelLayout:
             *outDataSize = offsetof(AudioChannelLayout, mChannelDescriptions)
-                           + (gDevice_ChannelsPerFrame * sizeof(AudioChannelDescription));
+                           + (channelCountForScope(inAddress->mScope) * sizeof(AudioChannelDescription));
             break;
 
         case kAudioDevicePropertyZeroTimeStampPeriod:
@@ -2819,20 +2827,34 @@ OSStatus ProxyAudioDevice::GetDevicePropertyData(AudioServerPlugInDriverRef inDr
             //    The device owns its streams and controls. Note that what is returned here
             //    depends on the scope requested.
             switch (inAddress->mScope) {
-                case kAudioObjectPropertyScopeGlobal:
+                case kAudioObjectPropertyScopeGlobal: {
                     //    global scope means return all objects
-                    if (theNumberItemsToFetch > 4) {
-                        theNumberItemsToFetch = 4;
+                    static const AudioObjectID kOwnedObjects[] = {kObjectID_Stream_Output,
+                                                                  kObjectID_Volume_Output_L,
+                                                                  kObjectID_Volume_Output_R,
+                                                                  kObjectID_Mute_Output_Master,
+                                                                  kObjectID_Stream_Input};
+                    const UInt32 kOwnedObjectCount = sizeof(kOwnedObjects) / sizeof(kOwnedObjects[0]);
+
+                    if (theNumberItemsToFetch > kOwnedObjectCount) {
+                        theNumberItemsToFetch = kOwnedObjectCount;
                     }
 
-                    //    fill out the list with as many objects as requested, which is everything
                     for (theItemIndex = 0; theItemIndex < theNumberItemsToFetch; ++theItemIndex) {
-                        ((AudioObjectID *)outData)[theItemIndex] = kObjectID_Stream_Output + theItemIndex;
+                        ((AudioObjectID *)outData)[theItemIndex] = kOwnedObjects[theItemIndex];
                     }
                     break;
+                }
 
                 case kAudioObjectPropertyScopeInput:
-                    theNumberItemsToFetch = 0;
+                    //    the loopback stream is the only object on the input side
+                    if (theNumberItemsToFetch > 1) {
+                        theNumberItemsToFetch = 1;
+                    }
+
+                    if (theNumberItemsToFetch > 0) {
+                        ((AudioObjectID *)outData)[0] = kObjectID_Stream_Input;
+                    }
                     break;
 
                 case kAudioObjectPropertyScopeOutput:
@@ -2973,7 +2995,9 @@ OSStatus ProxyAudioDevice::GetDevicePropertyData(AudioServerPlugInDriverRef inDr
                            Done,
                            "GetDevicePropertyData: not enough space for the return value of "
                            "kAudioDevicePropertyDeviceCanBeDefaultDevice for the device");
-            *((UInt32 *)outData) = 1;
+            //    The input side is a loopback for recording; it must never replace the user's
+            //    default microphone.
+            *((UInt32 *)outData) = (inAddress->mScope == kAudioObjectPropertyScopeInput) ? 0 : 1;
             *outDataSize = sizeof(UInt32);
             break;
 
@@ -2987,7 +3011,7 @@ OSStatus ProxyAudioDevice::GetDevicePropertyData(AudioServerPlugInDriverRef inDr
                            Done,
                            "GetDevicePropertyData: not enough space for the return value of "
                            "kAudioDevicePropertyDeviceCanBeDefaultSystemDevice for the device");
-            *((UInt32 *)outData) = 1;
+            *((UInt32 *)outData) = (inAddress->mScope == kAudioObjectPropertyScopeInput) ? 0 : 1;
             *outDataSize = sizeof(UInt32);
             break;
 
@@ -2999,7 +3023,12 @@ OSStatus ProxyAudioDevice::GetDevicePropertyData(AudioServerPlugInDriverRef inDr
                            Done,
                            "GetDevicePropertyData: not enough space for the return value of "
                            "kAudioDevicePropertyLatency for the device");
-            *((UInt32 *)outData) = 0;
+            if (inAddress->mScope == kAudioObjectPropertyScopeInput) {
+                CAMutex::Locker locker(IOMutex);
+                *((UInt32 *)outData) = loopbackDelayFrames();
+            } else {
+                *((UInt32 *)outData) = 0;
+            }
             *outDataSize = sizeof(UInt32);
             break;
 
@@ -3013,21 +3042,27 @@ OSStatus ProxyAudioDevice::GetDevicePropertyData(AudioServerPlugInDriverRef inDr
             switch (inAddress->mScope) {
                 case kAudioObjectPropertyScopeGlobal:
                     //    global scope means return all streams
-                    if (theNumberItemsToFetch > 1) {
-                        theNumberItemsToFetch = 1;
+                    if (theNumberItemsToFetch > 2) {
+                        theNumberItemsToFetch = 2;
                     }
 
                     //    fill out the list with as many objects as requested
                     if (theNumberItemsToFetch > 0) {
                         ((AudioObjectID *)outData)[0] = kObjectID_Stream_Output;
                     }
-                    // if (theNumberItemsToFetch > 1) {
-                    //    ((AudioObjectID *)outData)[1] = kObjectID_Stream_Output;
-                    //}
+                    if (theNumberItemsToFetch > 1) {
+                        ((AudioObjectID *)outData)[1] = kObjectID_Stream_Input;
+                    }
                     break;
 
                 case kAudioObjectPropertyScopeInput:
-                    theNumberItemsToFetch = 0;
+                    if (theNumberItemsToFetch > 1) {
+                        theNumberItemsToFetch = 1;
+                    }
+
+                    if (theNumberItemsToFetch > 0) {
+                        ((AudioObjectID *)outData)[0] = kObjectID_Stream_Input;
+                    }
                     break;
 
                 case kAudioObjectPropertyScopeOutput:
@@ -3146,8 +3181,9 @@ OSStatus ProxyAudioDevice::GetDevicePropertyData(AudioServerPlugInDriverRef inDr
             //    by default. For this device, we return a stereo ACL.
             {
                 //    calcualte how big the
+                UInt32 theChannelCount = channelCountForScope(inAddress->mScope);
                 UInt32 theACLSize =
-                    offsetof(AudioChannelLayout, mChannelDescriptions) + (2 * sizeof(AudioChannelDescription));
+                    offsetof(AudioChannelLayout, mChannelDescriptions) + (theChannelCount * sizeof(AudioChannelDescription));
                 FailWithAction(inDataSize < theACLSize,
                                theAnswer = kAudioHardwareBadPropertySizeError,
                                Done,
@@ -3155,10 +3191,11 @@ OSStatus ProxyAudioDevice::GetDevicePropertyData(AudioServerPlugInDriverRef inDr
                                "kAudioDevicePropertyPreferredChannelLayout for the device");
                 ((AudioChannelLayout *)outData)->mChannelLayoutTag = kAudioChannelLayoutTag_UseChannelDescriptions;
                 ((AudioChannelLayout *)outData)->mChannelBitmap = 0;
-                ((AudioChannelLayout *)outData)->mNumberChannelDescriptions = gDevice_ChannelsPerFrame;
-                for (theItemIndex = 0; theItemIndex < gDevice_ChannelsPerFrame; ++theItemIndex) {
+                ((AudioChannelLayout *)outData)->mNumberChannelDescriptions = theChannelCount;
+                for (theItemIndex = 0; theItemIndex < theChannelCount; ++theItemIndex) {
+                    //    The loopback channels are pairs of left/right (pre- and post-equalizer).
                     ((AudioChannelLayout *)outData)->mChannelDescriptions[theItemIndex].mChannelLabel =
-                        kAudioChannelLabel_Left + theItemIndex;
+                        kAudioChannelLabel_Left + (theItemIndex % 2);
                     ((AudioChannelLayout *)outData)->mChannelDescriptions[theItemIndex].mChannelFlags = 0;
                     ((AudioChannelLayout *)outData)->mChannelDescriptions[theItemIndex].mCoordinates[0] = 0;
                     ((AudioChannelLayout *)outData)->mChannelDescriptions[theItemIndex].mCoordinates[1] = 0;
@@ -3310,7 +3347,7 @@ Boolean ProxyAudioDevice::HasStreamProperty(AudioServerPlugInDriverRef inDriver,
     //    check the arguments
     FailIf(inDriver != gAudioServerPlugInDriverRef, Done, "HasStreamProperty: bad driver reference");
     FailIf(inAddress == NULL, Done, "HasStreamProperty: no address");
-    FailIf((inObjectID != kObjectID_Stream_Output), Done, "HasStreamProperty: not a stream object");
+    FailIf((inObjectID != kObjectID_Stream_Output && inObjectID != kObjectID_Stream_Input), Done, "HasStreamProperty: not a stream object");
 
     //    Note that for each object, this driver implements all the required properties plus a few
     //    extras that are useful but not required. There is more detailed commentary about each
@@ -3363,7 +3400,7 @@ OSStatus ProxyAudioDevice::IsStreamPropertySettable(AudioServerPlugInDriverRef i
                    theAnswer = kAudioHardwareIllegalOperationError,
                    Done,
                    "IsStreamPropertySettable: no place to put the return value");
-    FailWithAction((inObjectID != kObjectID_Stream_Output),
+    FailWithAction((inObjectID != kObjectID_Stream_Output && inObjectID != kObjectID_Stream_Input),
                    theAnswer = kAudioHardwareBadObjectError,
                    Done,
                    "IsStreamPropertySettable: not a stream object");
@@ -3427,7 +3464,7 @@ OSStatus ProxyAudioDevice::GetStreamPropertyDataSize(AudioServerPlugInDriverRef 
                    theAnswer = kAudioHardwareIllegalOperationError,
                    Done,
                    "GetStreamPropertyDataSize: no place to put the return value");
-    FailWithAction((inObjectID != kObjectID_Stream_Output),
+    FailWithAction((inObjectID != kObjectID_Stream_Output && inObjectID != kObjectID_Stream_Input),
                    theAnswer = kAudioHardwareBadObjectError,
                    Done,
                    "GetStreamPropertyDataSize: not a stream object");
@@ -3505,6 +3542,7 @@ OSStatus ProxyAudioDevice::GetStreamPropertyData(AudioServerPlugInDriverRef inDr
     //    declare the local variables
     OSStatus theAnswer = 0;
     UInt32 theNumberItemsToFetch;
+    UInt32 theChannelCount;
 
     //    check the arguments
     FailWithAction(inDriver != gAudioServerPlugInDriverRef,
@@ -3521,7 +3559,7 @@ OSStatus ProxyAudioDevice::GetStreamPropertyData(AudioServerPlugInDriverRef inDr
                    theAnswer = kAudioHardwareIllegalOperationError,
                    Done,
                    "GetStreamPropertyData: no place to put the return value");
-    FailWithAction((inObjectID != kObjectID_Stream_Output),
+    FailWithAction((inObjectID != kObjectID_Stream_Output && inObjectID != kObjectID_Stream_Input),
                    theAnswer = kAudioHardwareBadObjectError,
                    Done,
                    "GetStreamPropertyData: not a stream object");
@@ -3581,7 +3619,8 @@ OSStatus ProxyAudioDevice::GetStreamPropertyData(AudioServerPlugInDriverRef inDr
                            "kAudioStreamPropertyIsActive for the stream");
             {
                 CAMutex::Locker locker(stateMutex);
-                *((UInt32 *)outData) = gStream_Output_IsActive;
+                *((UInt32 *)outData) =
+                    (inObjectID == kObjectID_Stream_Input) ? gStream_Input_IsActive : gStream_Output_IsActive;
             }
             *outDataSize = sizeof(UInt32);
             break;
@@ -3593,7 +3632,7 @@ OSStatus ProxyAudioDevice::GetStreamPropertyData(AudioServerPlugInDriverRef inDr
                            Done,
                            "GetStreamPropertyData: not enough space for the return value of "
                            "kAudioStreamPropertyDirection for the stream");
-            *((UInt32 *)outData) = 0;
+            *((UInt32 *)outData) = (inObjectID == kObjectID_Stream_Input) ? 1 : 0;
             *outDataSize = sizeof(UInt32);
             break;
 
@@ -3606,7 +3645,8 @@ OSStatus ProxyAudioDevice::GetStreamPropertyData(AudioServerPlugInDriverRef inDr
                            Done,
                            "GetStreamPropertyData: not enough space for the return value of "
                            "kAudioStreamPropertyTerminalType for the stream");
-            *((UInt32 *)outData) = kAudioStreamTerminalTypeSpeaker;
+            *((UInt32 *)outData) =
+                (inObjectID == kObjectID_Stream_Input) ? kAudioStreamTerminalTypeLine : kAudioStreamTerminalTypeSpeaker;
             *outDataSize = sizeof(UInt32);
             break;
 
@@ -3649,16 +3689,17 @@ OSStatus ProxyAudioDevice::GetStreamPropertyData(AudioServerPlugInDriverRef inDr
                            "kAudioStreamPropertyVirtualFormat for the stream");
             {
                 CAMutex::Locker locker(stateMutex);
+                theChannelCount = channelCountForStream(inObjectID);
                 ((AudioStreamBasicDescription *)outData)->mSampleRate = gDevice_SampleRate;
                 ((AudioStreamBasicDescription *)outData)->mFormatID = kAudioFormatLinearPCM;
                 ((AudioStreamBasicDescription *)outData)->mFormatFlags =
                     kAudioFormatFlagIsFloat | kAudioFormatFlagsNativeEndian | kAudioFormatFlagIsPacked;
                 ((AudioStreamBasicDescription *)outData)->mBytesPerFrame =
-                    gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame;
-                ((AudioStreamBasicDescription *)outData)->mChannelsPerFrame = gDevice_ChannelsPerFrame;
+                    gDevice_BytesPerFrameInChannel * theChannelCount;
+                ((AudioStreamBasicDescription *)outData)->mChannelsPerFrame = theChannelCount;
                 ((AudioStreamBasicDescription *)outData)->mBitsPerChannel = gDevice_BytesPerFrameInChannel * 8;
                 ((AudioStreamBasicDescription *)outData)->mBytesPerPacket =
-                    gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame;
+                    gDevice_BytesPerFrameInChannel * theChannelCount;
                 ((AudioStreamBasicDescription *)outData)->mFramesPerPacket = 1;
             }
             *outDataSize = sizeof(AudioStreamBasicDescription);
@@ -3675,17 +3716,19 @@ OSStatus ProxyAudioDevice::GetStreamPropertyData(AudioServerPlugInDriverRef inDr
             theNumberItemsToFetch =
                 (UInt32)std::min(inDataSize / sizeof(AudioStreamRangedDescription), gDevice_SampleRates.size());
 
+            theChannelCount = channelCountForStream(inObjectID);
+
             for (unsigned int i = 0; i < theNumberItemsToFetch; ++i) {
                 ((AudioStreamRangedDescription *)outData)[i].mFormat.mSampleRate = gDevice_SampleRates[i];
                 ((AudioStreamRangedDescription *)outData)[i].mFormat.mFormatID = kAudioFormatLinearPCM;
                 ((AudioStreamRangedDescription *)outData)[i].mFormat.mFormatFlags =
                     kAudioFormatFlagIsFloat | kAudioFormatFlagsNativeEndian | kAudioFormatFlagIsPacked;
                 ((AudioStreamRangedDescription *)outData)[i].mFormat.mBytesPerPacket =
-                    gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame;
+                    gDevice_BytesPerFrameInChannel * theChannelCount;
                 ((AudioStreamRangedDescription *)outData)[i].mFormat.mFramesPerPacket = 1;
                 ((AudioStreamRangedDescription *)outData)[i].mFormat.mBytesPerFrame =
-                    gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame;
-                ((AudioStreamRangedDescription *)outData)[i].mFormat.mChannelsPerFrame = gDevice_ChannelsPerFrame;
+                    gDevice_BytesPerFrameInChannel * theChannelCount;
+                ((AudioStreamRangedDescription *)outData)[i].mFormat.mChannelsPerFrame = theChannelCount;
                 ((AudioStreamRangedDescription *)outData)[i].mFormat.mBitsPerChannel =
                     gDevice_BytesPerFrameInChannel * 8;
                 ((AudioStreamRangedDescription *)outData)[i].mSampleRateRange.mMinimum = gDevice_SampleRates[i];
@@ -3737,7 +3780,7 @@ OSStatus ProxyAudioDevice::SetStreamPropertyData(AudioServerPlugInDriverRef inDr
                    theAnswer = kAudioHardwareIllegalOperationError,
                    Done,
                    "SetStreamPropertyData: no place to return the properties that changed");
-    FailWithAction((inObjectID != kObjectID_Stream_Output),
+    FailWithAction((inObjectID != kObjectID_Stream_Output && inObjectID != kObjectID_Stream_Input),
                    theAnswer = kAudioHardwareBadObjectError,
                    Done,
                    "SetStreamPropertyData: not a stream object");
@@ -3758,8 +3801,9 @@ OSStatus ProxyAudioDevice::SetStreamPropertyData(AudioServerPlugInDriverRef inDr
                            "SetStreamPropertyData: wrong size for the data for kAudioDevicePropertyNominalSampleRate");
             {
                 CAMutex::Locker locker(stateMutex);
-                if (gStream_Output_IsActive != (*((const UInt32 *)inData) != 0)) {
-                    gStream_Output_IsActive = *((const UInt32 *)inData) != 0;
+                bool &isActive = (inObjectID == kObjectID_Stream_Input) ? gStream_Input_IsActive : gStream_Output_IsActive;
+                if (isActive != (*((const UInt32 *)inData) != 0)) {
+                    isActive = *((const UInt32 *)inData) != 0;
                     *outNumberPropertiesChanged = 1;
                     outChangedAddresses[0].mSelector = kAudioStreamPropertyIsActive;
                     outChangedAddresses[0].mScope = kAudioObjectPropertyScopeGlobal;
@@ -3789,7 +3833,7 @@ OSStatus ProxyAudioDevice::SetStreamPropertyData(AudioServerPlugInDriverRef inDr
                            "SetStreamPropertyData: unsupported format flags for kAudioStreamPropertyPhysicalFormat");
             FailWithAction(
                 ((const AudioStreamBasicDescription *)inData)->mBytesPerPacket
-                    != (gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame),
+                    != (gDevice_BytesPerFrameInChannel * channelCountForStream(inObjectID)),
                 theAnswer = kAudioDeviceUnsupportedFormatError,
                 Done,
                 "SetStreamPropertyData: unsupported bytes per packet for kAudioStreamPropertyPhysicalFormat");
@@ -3799,12 +3843,12 @@ OSStatus ProxyAudioDevice::SetStreamPropertyData(AudioServerPlugInDriverRef inDr
                 Done,
                 "SetStreamPropertyData: unsupported frames per packet for kAudioStreamPropertyPhysicalFormat");
             FailWithAction(((const AudioStreamBasicDescription *)inData)->mBytesPerFrame
-                               != (gDevice_BytesPerFrameInChannel * gDevice_ChannelsPerFrame),
+                               != (gDevice_BytesPerFrameInChannel * channelCountForStream(inObjectID)),
                            theAnswer = kAudioDeviceUnsupportedFormatError,
                            Done,
                            "SetStreamPropertyData: unsupported bytes per frame for kAudioStreamPropertyPhysicalFormat");
             FailWithAction(
-                ((const AudioStreamBasicDescription *)inData)->mChannelsPerFrame != gDevice_ChannelsPerFrame,
+                ((const AudioStreamBasicDescription *)inData)->mChannelsPerFrame != channelCountForStream(inObjectID),
                 theAnswer = kAudioDeviceUnsupportedFormatError,
                 Done,
                 "SetStreamPropertyData: unsupported channels per frame for kAudioStreamPropertyPhysicalFormat");
@@ -5082,6 +5126,10 @@ void ProxyAudioDevice::resetInputData() {
         inputBuffer->Clear();
     }
 
+    if (postEqualizerBuffer) {
+        postEqualizerBuffer->Clear();
+    }
+
     lastInputFrameTime = -1;
     lastInputBufferFrameSize = -1;
     inputOutputSampleDeltaValid = false;
@@ -5387,14 +5435,13 @@ OSStatus ProxyAudioDevice::DoIOOperation(AudioServerPlugInDriverRef inDriver,
                    theAnswer = kAudioHardwareBadObjectError,
                    Done,
                    "DoIOOperation: bad device ID");
-    FailWithAction((inStreamObjectID != kObjectID_Stream_Output),
+    FailWithAction((inStreamObjectID != kObjectID_Stream_Output && inStreamObjectID != kObjectID_Stream_Input),
                    theAnswer = kAudioHardwareBadObjectError,
                    Done,
                    "DoIOOperation: bad stream ID");
 
-    //    clear the buffer if this iskAudioServerPlugInIOOperationReadInput
     if (inOperationID == kAudioServerPlugInIOOperationReadInput) {
-        memset(ioMainBuffer, 0, inIOBufferFrameSize * 8);
+        readLoopbackInput((Float32 *)ioMainBuffer, inIOBufferFrameSize, inIOCycleInfo->mInputTime.mSampleTime);
 
     } else if (inOperationID == kAudioServerPlugInIOOperationWriteMix) {
         if (inputBuffer) {
@@ -5597,6 +5644,7 @@ OSStatus ProxyAudioDevice::outputDeviceIOProc(AudioDeviceID inDevice,
     
     equalizer.setPlan(currentEqualizerPlan);
     equalizer.process(reinterpret_cast<float *>(workBuffer), framesThisCycle);
+    storePostEqualizerLoopback(workBuffer, framesThisCycle, startFrame);
 
     Float32 volumeFactorL = 1.0, volumeFactorR = 1.0;
     calculateVolumeFactors(currentVolumeL, currentVolumeR, currentMute, volumeFactorL, volumeFactorR);
@@ -5709,6 +5757,55 @@ void ProxyAudioDevice::updateProxyClockCorrectionNoLock() {
                  outputRateRatio);
     }
 #endif
+}
+
+UInt32 ProxyAudioDevice::loopbackDelayFrames() {
+    // The post-equalizer audio is only produced when the target device's IO proc asks for it, which
+    // happens roughly one target buffer plus its safety offset ahead of the target's playback. Read
+    // the loopback far enough behind "now" that both halves are always complete, and keep the value
+    // stable (rounded to a coarse granularity) so recordings don't glitch when buffer sizes jitter.
+    UInt32 needed = 2 * (outputDevice.bufferFrameSize + outputDevice.safetyOffset);
+    UInt32 rounded = ((needed + kLoopbackDelayGranularity - 1) / kLoopbackDelayGranularity) * kLoopbackDelayGranularity;
+    return std::max<UInt32>(rounded, 2 * kLoopbackDelayGranularity);
+}
+
+void ProxyAudioDevice::storePostEqualizerLoopback(const Byte *data, UInt32 frameCount, Float64 startFrame) {
+    if (!postEqualizerBuffer || startFrame <= 0) {
+        return;
+    }
+
+    // AudioRingBuffer can't store backwards in time; after a re-anchor just start over.
+    if ((SInt64)startFrame < postEqualizerBuffer->mStartFrame) {
+        postEqualizerBuffer->Clear();
+    }
+
+    postEqualizerBuffer->Store(data, frameCount, (SInt64)startFrame);
+}
+
+void ProxyAudioDevice::readLoopbackInput(Float32 *outData, UInt32 frameCount, Float64 inputSampleTime) {
+    const UInt32 stereoChannels = gDevice_ChannelsPerFrame;
+
+    if (frameCount > kDevice_RingBufferSize * 2 || !inputBuffer || !postEqualizerBuffer) {
+        memset(outData, 0, frameCount * kLoopbackChannelCount * sizeof(Float32));
+        return;
+    }
+
+    CAMutex::Locker locker(IOMutex);
+    SInt64 readFrame = (SInt64)inputSampleTime - (SInt64)loopbackDelayFrames();
+
+    // Both halves use the same position so pre- and post-equalizer stay sample aligned.
+    inputBuffer->Fetch(loopbackPreScratch, frameCount, readFrame);
+    postEqualizerBuffer->Fetch(loopbackPostScratch, frameCount, readFrame);
+
+    const Float32 *pre = (const Float32 *)loopbackPreScratch;
+    const Float32 *post = (const Float32 *)loopbackPostScratch;
+
+    for (UInt32 frame = 0; frame < frameCount; frame++) {
+        for (UInt32 channel = 0; channel < stereoChannels; channel++) {
+            outData[frame * kLoopbackChannelCount + channel] = pre[frame * stereoChannels + channel];
+            outData[frame * kLoopbackChannelCount + stereoChannels + channel] = post[frame * stereoChannels + channel];
+        }
+    }
 }
 
 void ProxyAudioDevice::calculateVolumeFactors(Float32 volumeL,

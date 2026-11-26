@@ -504,7 +504,7 @@
                         </connections>
                     </button>
                     <button verticalHuggingPriority="750" fixedFrame="YES" translatesAutoresizingMaskIntoConstraints="NO" id="hWu-01-chk">
-                        <rect key="frame" x="157" y="140" width="336" height="18"/>
+                        <rect key="frame" x="20" y="122" width="473" height="18"/>
                         <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMinY="YES"/>
                         <buttonCell key="cell" type="check" title="Hide proxy device when source device is unavailable" bezelStyle="regularSquare" imagePosition="left" alignment="left" inset="2" id="hWu-01-cel">
                             <behavior key="behavior" changeContents="YES" doesNotDimImage="YES" lightByContents="YES"/>

@@ -20,8 +20,17 @@ enum {
     kObjectID_Volume_Output_L = 5,
     kObjectID_Volume_Output_R = 6,
     kObjectID_Mute_Output_Master = 7,
-    kObjectID_DataSource_Output_Master = 8
+    kObjectID_DataSource_Output_Master = 8,
+    kObjectID_Stream_Input = 9
 };
+
+// The input stream is a loopback of what the proxy device plays: channels 1-2 are the mix as apps
+// wrote it (before the equalizer), channels 3-4 the same audio after the equalizer. Both are
+// tapped before the volume control so recordings don't depend on the system volume.
+#define kLoopbackChannelCount 4
+// Extra delay, in frames, between the input time the HAL asks for and the loopback position we
+// read, so that the target device's IO proc has already produced the post-equalizer audio.
+#define kLoopbackDelayGranularity 1024
 
 #define kPlugIn_BundleID "net.briankendall.ProxyAudioDevice"
 #define kBox_UID "ProxyAudioBox_UID"
@@ -136,6 +145,15 @@ class ProxyAudioDevice {
     void notifyHiddenPropertyChanged();
     void loadEqualizerSettings();
     OSStatus setEqualizerSettings(CFPropertyListRef data);
+    UInt32 loopbackDelayFrames();
+    void readLoopbackInput(Float32 *outData, UInt32 frameCount, Float64 inputSampleTime);
+    void storePostEqualizerLoopback(const Byte *data, UInt32 frameCount, Float64 startFrame);
+    UInt32 channelCountForStream(AudioObjectID streamID) {
+        return streamID == kObjectID_Stream_Input ? kLoopbackChannelCount : gDevice_ChannelsPerFrame;
+    }
+    UInt32 channelCountForScope(AudioObjectPropertyScope scope) {
+        return scope == kAudioObjectPropertyScopeInput ? kLoopbackChannelCount : gDevice_ChannelsPerFrame;
+    }
 
     static ProxyAudioDevice *deviceForDriver(void *inDriver);
 
@@ -517,6 +535,10 @@ class ProxyAudioDevice {
     dispatch_source_t inputMonitoringTimer = NULL;
     AudioRingBuffer *inputBuffer = NULL;
     Byte *workBuffer = NULL;
+    // Post-equalizer, pre-volume copy of what the target device played, on the proxy time line.
+    AudioRingBuffer *postEqualizerBuffer = NULL;
+    Byte *loopbackPreScratch = NULL;
+    Byte *loopbackPostScratch = NULL;
     AudioDevice outputDevice;
     CAMutex equalizerSettingsMutex = CAMutex("ProxyAudioEqualizerSettingsMutex");
     Equalizer::Settings equalizerSettings;
@@ -566,6 +588,7 @@ class ProxyAudioDevice {
     Float64 gDevice_ElapsedTicks = 0.0;
     UInt64 gDevice_AnchorHostTime = 0;
     bool gStream_Output_IsActive = true;
+    bool gStream_Input_IsActive = true;
     const Float32 kVolume_MinDB = -25.0;
     const Float32 kVolume_MaxDB = 0.0;
     Float32 gVolume_Output_L_Value = 0.0;

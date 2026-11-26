@@ -26,7 +26,11 @@
 	<true/>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Proxy Audio Device records the microphone or system audio source you choose in the Record &amp; Transcribe window.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Proxy Audio Device transcribes recordings on your Mac. Audio never leaves your computer.</string>
 </dict>
 </plist>

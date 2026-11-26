@@ -7,6 +7,10 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E02000000000000000000001 /* AudioRecorder.mm in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000002 /* AudioRecorder.mm */; };
+		E02000000000000000000004 /* RecordingWindowController.mm in Sources */ = {isa = PBXBuildFile; fileRef = E02000000000000000000005 /* RecordingWindowController.mm */; };
+		E03000000000000000000001 /* LiveTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = E03000000000000000000002 /* LiveTranscriber.swift */; };
+		E02000000000000000000007 /* AVFoundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E02000000000000000000008 /* AVFoundation.framework */; };
 		E01000000000000000000001 /* EqualizerWindowController.mm in Sources */ = {isa = PBXBuildFile; fileRef = E01000000000000000000002 /* EqualizerWindowController.mm */; };
 		2D46CA7B17D6ADCA00049D4A /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 2D46CA7817D6AD8A00049D4A /* Localizable.strings */; };
 		2D46CA7D17D6AF4200049D4A /* DeviceIcon.icns in Resources */ = {isa = PBXBuildFile; fileRef = 2D46CA7C17D6AF4200049D4A /* DeviceIcon.icns */; };
@@ -45,6 +49,14 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		E02000000000000000000002 /* AudioRecorder.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = AudioRecorder.mm; sourceTree = "<group>"; };
+		E02000000000000000000003 /* AudioRecorder.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = AudioRecorder.h; sourceTree = "<group>"; };
+		E02000000000000000000005 /* RecordingWindowController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = RecordingWindowController.mm; sourceTree = "<group>"; };
+		E02000000000000000000006 /* RecordingWindowController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RecordingWindowController.h; sourceTree = "<group>"; };
+		E03000000000000000000002 /* LiveTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveTranscriber.swift; sourceTree = "<group>"; };
+		E03000000000000000000003 /* LiveTranscribing.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LiveTranscribing.h; sourceTree = "<group>"; };
+		E03000000000000000000004 /* ProxyAudioDeviceSettings-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "ProxyAudioDeviceSettings-Bridging-Header.h"; sourceTree = "<group>"; };
+		E02000000000000000000008 /* AVFoundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AVFoundation.framework; path = System/Library/Frameworks/AVFoundation.framework; sourceTree = SDKROOT; };
 		E01000000000000000000002 /* EqualizerWindowController.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = EqualizerWindowController.mm; sourceTree = "<group>"; };
 		E01000000000000000000003 /* EqualizerWindowController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EqualizerWindowController.h; sourceTree = "<group>"; };
 		E01000000000000000000004 /* Equalizer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = Equalizer.h; sourceTree = "<group>"; };
@@ -113,6 +125,7 @@
 			files = (
 				77CAB5812215405C0092B2B0 /* Cocoa.framework in Frameworks */,
 				77CAB57F221540580092B2B0 /* CoreAudio.framework in Frameworks */,
+				E02000000000000000000007 /* AVFoundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -167,6 +180,7 @@
 				776BB93B220C04DB00A1120F /* CoreServices.framework */,
 				776E4F592208110100AE0417 /* Carbon.framework */,
 				2D7477EC157823CF00412279 /* CoreAudio.framework */,
+				E02000000000000000000008 /* AVFoundation.framework */,
 				2D7477AC1578168D00412279 /* CoreFoundation.framework */,
 				2DD7AA9915EC572000C67AE1 /* IOKit.framework */,
 				2DED183A15C357180091BE97 /* Kernel.framework */,
@@ -195,6 +209,13 @@
 			children = (
 				E01000000000000000000002 /* EqualizerWindowController.mm */,
 				E01000000000000000000003 /* EqualizerWindowController.h */,
+				E02000000000000000000002 /* AudioRecorder.mm */,
+				E02000000000000000000003 /* AudioRecorder.h */,
+				E02000000000000000000005 /* RecordingWindowController.mm */,
+				E02000000000000000000006 /* RecordingWindowController.h */,
+				E03000000000000000000002 /* LiveTranscriber.swift */,
+				E03000000000000000000003 /* LiveTranscribing.h */,
+				E03000000000000000000004 /* ProxyAudioDeviceSettings-Bridging-Header.h */,
 				77CAB56A221534640092B2B0 /* AppDelegate.h */,
 				77CAB56B221534640092B2B0 /* AppDelegate.m */,
 				77CAB57A22153A2D0092B2B0 /* WindowDelegate.h */,
@@ -348,6 +369,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				E01000000000000000000001 /* EqualizerWindowController.mm in Sources */,
+				E02000000000000000000001 /* AudioRecorder.mm in Sources */,
+				E02000000000000000000004 /* RecordingWindowController.mm in Sources */,
+				E03000000000000000000001 /* LiveTranscriber.swift in Sources */,
 				77CAB57C22153A2D0092B2B0 /* WindowDelegate.mm in Sources */,
 				77CAB574221534650092B2B0 /* main.m in Sources */,
 				77CAB57E22153CA40092B2B0 /* AudioDevice.cpp in Sources */,
@@ -570,7 +594,7 @@
 				);
 				INFOPLIST_FILE = "$(SRCROOT)/proxyAudioDevice/Info.plist";
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Audio/Plug-Ins/HAL";
-				MACOSX_DEPLOYMENT_TARGET = 10.11;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.briankendall.ProxyAudioDevice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -596,7 +620,7 @@
 				);
 				INFOPLIST_FILE = "$(SRCROOT)/proxyAudioDevice/Info.plist";
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Audio/Plug-Ins/HAL";
-				MACOSX_DEPLOYMENT_TARGET = 10.11;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.briankendall.ProxyAudioDevice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -622,7 +646,7 @@
 				);
 				INFOPLIST_FILE = "$(SRCROOT)/proxyAudioDevice/Info.plist";
 				INSTALL_PATH = "$(LOCAL_LIBRARY_DIR)/Audio/Plug-Ins/HAL";
-				MACOSX_DEPLOYMENT_TARGET = 10.11;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = net.briankendall.ProxyAudioDevice;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -663,12 +687,14 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				INFOPLIST_FILE = ProxyAudioDeviceSettings/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 10.11;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.1.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "net.briankendall.Proxy-Audio-Device-Settings";
 				PRODUCT_NAME = "Proxy Audio Device";
+				SWIFT_OBJC_BRIDGING_HEADER = "ProxyAudioDeviceSettings/ProxyAudioDeviceSettings-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
 				PROVISIONING_PROFILE_SPECIFIER = "";
 				STRIP_INSTALLED_PRODUCT = NO;
 				STRIP_SWIFT_SYMBOLS = NO;
@@ -708,12 +734,14 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				INFOPLIST_FILE = ProxyAudioDeviceSettings/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 10.11;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "net.briankendall.Proxy-Audio-Device-Settings";
 				PRODUCT_NAME = "Proxy Audio Device";
+				SWIFT_OBJC_BRIDGING_HEADER = "ProxyAudioDeviceSettings/ProxyAudioDeviceSettings-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
 				STRIP_INSTALLED_PRODUCT = NO;
 				STRIP_SWIFT_SYMBOLS = NO;
 			};
@@ -752,12 +780,14 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				INFOPLIST_FILE = ProxyAudioDeviceSettings/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
-				MACOSX_DEPLOYMENT_TARGET = 10.11;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.1.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = "net.briankendall.Proxy-Audio-Device-Settings";
 				PRODUCT_NAME = "Proxy Audio Device";
+				SWIFT_OBJC_BRIDGING_HEADER = "ProxyAudioDeviceSettings/ProxyAudioDeviceSettings-Bridging-Header.h";
+				SWIFT_VERSION = 5.0;
 				STRIP_INSTALLED_PRODUCT = NO;
 				STRIP_SWIFT_SYMBOLS = NO;
 			};

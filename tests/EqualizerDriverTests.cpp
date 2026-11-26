@@ -133,6 +133,65 @@ int main() {
         require(writeSettings(device, driver, settings) == kAudioHardwareIllegalOperationError,
                 "Out-of-range settings must be rejected at the HAL boundary");
 
+        AudioObjectPropertyAddress streams = {kAudioDevicePropertyStreams, kAudioObjectPropertyScopeInput, 0};
+        AudioObjectID streamIDs[2] = {};
+        require(device.GetPropertyData(driver, kObjectID_Device, 0, &streams, 0, NULL, sizeof(streamIDs),
+                                       &size, streamIDs) == noErr
+                && size == sizeof(AudioObjectID) && streamIDs[0] == kObjectID_Stream_Input,
+                "The device must expose the loopback stream on its input side");
+        streams.mScope = kAudioObjectPropertyScopeGlobal;
+        require(device.GetPropertyDataSize(driver, kObjectID_Device, 0, &streams, 0, NULL, &size) == noErr
+                && device.GetPropertyData(driver, kObjectID_Device, 0, &streams, 0, NULL, size, &size, streamIDs)
+                       == noErr
+                && size == 2 * sizeof(AudioObjectID) && streamIDs[0] == kObjectID_Stream_Output
+                && streamIDs[1] == kObjectID_Stream_Input,
+                "The global stream list must contain both streams");
+        AudioObjectPropertyAddress canBeDefault = {kAudioDevicePropertyDeviceCanBeDefaultDevice,
+                                                   kAudioObjectPropertyScopeInput, 0};
+        UInt32 flag = 1;
+        require(device.GetPropertyData(driver, kObjectID_Device, 0, &canBeDefault, 0, NULL, sizeof(flag), &size,
+                                       &flag) == noErr && flag == 0,
+                "The loopback input must never become the default microphone");
+        AudioObjectPropertyAddress format = {kAudioStreamPropertyVirtualFormat, kAudioObjectPropertyScopeGlobal, 0};
+        AudioStreamBasicDescription description = {};
+        require(device.GetPropertyData(driver, kObjectID_Stream_Input, 0, &format, 0, NULL, sizeof(description),
+                                       &size, &description) == noErr
+                && description.mChannelsPerFrame == kLoopbackChannelCount
+                && description.mBytesPerFrame == kLoopbackChannelCount * sizeof(Float32),
+                "The loopback stream must carry pre- and post-equalizer stereo pairs");
+        AudioObjectPropertyAddress direction = {kAudioStreamPropertyDirection, kAudioObjectPropertyScopeGlobal, 0};
+        require(device.GetPropertyData(driver, kObjectID_Stream_Input, 0, &direction, 0, NULL, sizeof(flag), &size,
+                                       &flag) == noErr && flag == 1,
+                "The loopback stream must be an input stream");
+
+        const UInt32 frames = 256;
+        const Float64 writeTime = 100000;
+        Float32 pre[frames * 2], post[frames * 2], loopback[frames * kLoopbackChannelCount];
+        for (UInt32 i = 0; i < frames * 2; i++) {
+            pre[i] = 0.001f * (i + 1);
+            post[i] = -0.001f * (i + 1);
+        }
+        AudioServerPlugInIOCycleInfo cycle = {};
+        cycle.mOutputTime.mSampleTime = writeTime;
+        require(device.DoIOOperation(driver, kObjectID_Device, kObjectID_Stream_Output, 0,
+                                     kAudioServerPlugInIOOperationWriteMix, frames, &cycle, pre, NULL) == noErr,
+                "Apps' mix must be accepted on the output stream");
+        device.storePostEqualizerLoopback(reinterpret_cast<const Byte *>(post), frames, writeTime);
+        cycle.mInputTime.mSampleTime = writeTime + device.loopbackDelayFrames();
+        require(device.DoIOOperation(driver, kObjectID_Device, kObjectID_Stream_Input, 0,
+                                     kAudioServerPlugInIOOperationReadInput, frames, &cycle, loopback, NULL) == noErr,
+                "The loopback stream must be readable");
+        for (UInt32 frame = 0; frame < frames; frame++)
+            for (UInt32 channel = 0; channel < 2; channel++)
+                require(loopback[frame * 4 + channel] == pre[frame * 2 + channel]
+                        && loopback[frame * 4 + 2 + channel] == post[frame * 2 + channel],
+                        "Loopback channels 1-2 must be pre-EQ and 3-4 post-EQ, sample aligned");
+        cycle.mInputTime.mSampleTime = writeTime + frames + device.loopbackDelayFrames();
+        device.DoIOOperation(driver, kObjectID_Device, kObjectID_Stream_Input, 0,
+                             kAudioServerPlugInIOOperationReadInput, frames, &cycle, loopback, NULL);
+        for (UInt32 i = 0; i < frames * kLoopbackChannelCount; i++)
+            require(loopback[i] == 0, "Loopback reads past the written audio must be silent");
+
         // Driver instances and their asynchronous timers have process lifetime.
         auto restored = new ProxyAudioDevice;
         require(restored->Initialize(driver, &host) == noErr, "Driver must initialize with persisted EQ settings");

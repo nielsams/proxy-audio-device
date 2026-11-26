@@ -109,6 +109,7 @@ OSStatus AudioObjectSetPropertyData(AudioObjectID object, const AudioObjectPrope
 @interface AppDelegate (UITesting)
 - (void)showEqualizer:(id)sender;
 - (void)showSettings:(id)sender;
+- (void)showRecorder:(id)sender;
 @end
 @interface EqualizerWindowController (UITesting)
 - (void)pollDriver:(NSTimer *)timer;
@@ -129,7 +130,37 @@ int main(int argc, const char *argv[]) {
             [delegate applicationDidFinishLaunching:[NSNotification notificationWithName:NSApplicationDidFinishLaunchingNotification
                                                                                   object:NSApp]];
             NSStatusItem *item = [delegate valueForKey:@"statusItem"];
-            require(item.button.image != nil && item.menu.numberOfItems == 4, "Launch must create a status icon and menu");
+            require(item.button.image != nil && item.menu.numberOfItems == 5, "Launch must create a status icon and menu");
+            NSMenuItem *recordItem = [item.menu itemAtIndex:1];
+            require([recordItem.title isEqualToString:@"Record & Transcribe"] && recordItem.target == delegate
+                        && recordItem.action == @selector(showRecorder:),
+                    "Record & Transcribe must follow Equalizer and open the recorder");
+            NSTextField *folderField = [delegate valueForKey:@"recordingsFolderField"];
+            require(folderField.superview == settingsWindow.contentView && folderField.stringValue.length > 0,
+                    "Settings must show the recordings folder");
+            NSRect layoutBounds = settingsWindow.contentLayoutRect;
+            for (NSView *view in settingsWindow.contentView.subviews)
+                require(NSContainsRect(layoutBounds, view.frame),
+                        "Settings controls must stay inside the window, below the title bar");
+
+            [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"RecordingTranscriptExpanded"];
+            [delegate showRecorder:nil];
+            NSWindowController *recorder = [delegate valueForKey:@"recordingController"];
+            NSScrollView *transcript = [recorder valueForKey:@"transcriptScrollView"];
+            NSButton *disclosure = [recorder valueForKey:@"disclosureButton"];
+            NSButton *transcribe = [recorder valueForKey:@"transcribeCheckbox"];
+            CGFloat collapsedHeight = recorder.window.contentView.frame.size.height;
+            require(recorder.window.visible && transcript.hidden && transcribe.superview != nil,
+                    "The recorder must open with the transcription toggle shown and the transcript collapsed");
+            [disclosure performClick:nil];
+            require(!transcript.hidden && transcript.frame.size.height >= 300
+                        && recorder.window.contentView.frame.size.height > collapsedHeight + 300
+                        && (recorder.window.styleMask & NSWindowStyleMaskResizable),
+                    "Expanding must reveal a tall transcript in a resizable window");
+            [disclosure performClick:nil];
+            require(transcript.hidden && recorder.window.contentView.frame.size.height == collapsedHeight,
+                    "Collapsing must shrink the window back");
+            [recorder close];
             require(!settingsWindow.visible, "Launch must not open the settings window");
             require(![delegate applicationShouldTerminateAfterLastWindowClosed:NSApp],
                     "Closing the last window must leave the app running");
@@ -270,10 +301,10 @@ int main(int argc, const char *argv[]) {
                     "A missing driver must show an installation instruction");
             [controller.window close];
 
-            [item.menu performActionForItemAtIndex:1];
+            [item.menu performActionForItemAtIndex:2];
             require(settingsWindow.visible, "Settings menu item must open the settings window");
             [settingsWindow close];
-            [item.menu performActionForItemAtIndex:1];
+            [item.menu performActionForItemAtIndex:2];
             require(settingsWindow.visible, "Settings window must reopen after being closed");
             [settingsWindow close];
             [delegate applicationWillTerminate:[NSNotification notificationWithName:NSApplicationWillTerminateNotification
