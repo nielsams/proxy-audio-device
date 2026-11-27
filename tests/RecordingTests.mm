@@ -92,6 +92,28 @@ int main() {
             require([[RecordingSettings transcriptLineWithText:@"Hi" startTime:-0.2] isEqualToString:@"[00:00:00] Hi\n"],
                     "Transcript timestamps must not go negative");
 
+            require([[RecordingSettings fileNameForUserEnteredName:@"  Team sync: 3/4  "]
+                        isEqualToString:@"Team sync- 3-4.m4a"],
+                    "Typed names must be trimmed, made path-safe and saved as M4A");
+            require([[RecordingSettings fileNameForUserEnteredName:@"Interview.M4A"] isEqualToString:@"Interview.m4a"]
+                        && [[RecordingSettings fileNameForUserEnteredName:@".hidden"] isEqualToString:@"hidden.m4a"],
+                    "Typed names must not double the extension or create hidden files");
+            require([RecordingSettings fileNameForUserEnteredName:@" . "] == nil,
+                    "Empty names must fall back to the default");
+            NSURL *scratch = [NSURL fileURLWithPath:[NSTemporaryDirectory()
+                                                        stringByAppendingPathComponent:[NSUUID UUID].UUIDString]];
+            [[NSFileManager defaultManager] createDirectoryAtURL:scratch withIntermediateDirectories:YES attributes:nil
+                                                           error:NULL];
+            require([[RecordingSettings availableRecordingURLInDirectory:scratch fileName:@"Talk.m4a"].lastPathComponent
+                        isEqualToString:@"Talk.m4a"],
+                    "Unused names must be kept");
+            [[NSData data] writeToURL:[scratch URLByAppendingPathComponent:@"Talk.m4a"] atomically:NO];
+            [[NSData data] writeToURL:[scratch URLByAppendingPathComponent:@"Talk 2.txt"] atomically:NO];
+            require([[RecordingSettings availableRecordingURLInDirectory:scratch fileName:@"Talk.m4a"].lastPathComponent
+                        isEqualToString:@"Talk 3.m4a"],
+                    "Existing recordings and transcripts must never be overwritten");
+            [[NSFileManager defaultManager] removeItemAtURL:scratch error:NULL];
+
             NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
             id saved = [defaults objectForKey:@"RecordingsDirectory"];
             [RecordingSettings setRecordingsDirectory:nil];

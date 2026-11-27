@@ -99,7 +99,14 @@ alone does not update the installed HAL driver.
 ### Recording
 
 Choose **Record & Transcribe** in the menu-bar menu to open the recorder. Pick a
-source, press **Record**, and press **Stop** to save the file. Sources include:
+source and press **Record** (or Space). The recorder asks for a name, prefilled
+with a dated default that's already selected: type a new name or just press
+Return to start. If a recording or transcript with that name already exists, a
+number is added so nothing is overwritten.
+
+While recording, **Pause** stops capturing and turns into **Resume**, which
+continues in the same file; paused time isn't included. **Stop** (⌘.) saves and
+closes the file, and the next **Record** starts a new one. Sources include:
 
 - **System audio (before equalizer)**: everything apps play to Equalizer Audio, unprocessed.
 - **System audio (after equalizer)**: the same audio after the equalizer and preamp.

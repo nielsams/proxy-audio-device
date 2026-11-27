@@ -61,6 +61,30 @@ static NSError *RecorderError(NSString *description) {
     return [[recordingURL URLByDeletingPathExtension] URLByAppendingPathExtension:@"txt"];
 }
 
++ (NSString *)fileNameForUserEnteredName:(NSString *)name {
+    NSString *trimmed = [name stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if ([trimmed.pathExtension caseInsensitiveCompare:@"m4a"] == NSOrderedSame)
+        trimmed = trimmed.stringByDeletingPathExtension;
+    NSCharacterSet *unsafe = [NSCharacterSet characterSetWithCharactersInString:@"/:\\"];
+    NSString *safe = [[trimmed componentsSeparatedByCharactersInSet:unsafe] componentsJoinedByString:@"-"];
+    // A leading dot would hide the file in Finder.
+    safe = [safe stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@". "]];
+    return safe.length > 0 ? [safe stringByAppendingPathExtension:@"m4a"] : nil;
+}
+
++ (NSURL *)availableRecordingURLInDirectory:(NSURL *)directory fileName:(NSString *)fileName {
+    NSString *base = fileName.stringByDeletingPathExtension;
+    NSString *extension = fileName.pathExtension.length > 0 ? fileName.pathExtension : @"m4a";
+    NSFileManager *manager = [NSFileManager defaultManager];
+    for (NSUInteger number = 1;; number++) {
+        NSString *name = number == 1 ? base : [NSString stringWithFormat:@"%@ %lu", base, (unsigned long)number];
+        NSURL *url = [directory URLByAppendingPathComponent:[name stringByAppendingPathExtension:extension]];
+        if (![manager fileExistsAtPath:url.path]
+            && ![manager fileExistsAtPath:[self transcriptURLForRecordingURL:url].path])
+            return url;
+    }
+}
+
 + (NSString *)transcriptLineWithText:(NSString *)text startTime:(NSTimeInterval)startTime {
     NSInteger seconds = (NSInteger)MAX(0.0, floor(startTime));
     return [NSString stringWithFormat:@"[%02ld:%02ld:%02ld] %@\n", (long)(seconds / 3600), (long)(seconds / 60 % 60),
@@ -76,6 +100,7 @@ static NSError *RecorderError(NSString *description) {
     std::atomic<float> _peak;
     std::atomic<int64_t> _framesWritten;
     std::atomic<bool> _writeFailed;
+    std::atomic<bool> _paused;
     double _sampleRate;
     double _hardwareSampleRate;
     AVAudioChannelCount _hardwareChannelCount;
@@ -208,6 +233,10 @@ static AudioObjectID DeviceForUID(NSString *uid) {
     return _engine != nil;
 }
 
+- (BOOL)isPaused {
+    return _engine != nil && _paused.load();
+}
+
 - (float)peakLevel {
     return _peak.load();
 }
@@ -295,6 +324,7 @@ static AudioObjectID DeviceForUID(NSString *uid) {
     _peak = 0;
     _framesWritten = 0;
     _writeFailed = false;
+    _paused = false;
     _sampleRate = deviceFormat.sampleRate;
 
     __weak AudioRecorder *weakSelf = self;
@@ -335,6 +365,9 @@ static AudioObjectID DeviceForUID(NSString *uid) {
 
 - (void)processBuffer:(AVAudioPCMBuffer *)buffer time:(AVAudioTime *)time file:(AVAudioFile *)file
            converter:(AVAudioConverter *)converter {
+    // Buffers already in flight when pausing are dropped so nothing after the pause reaches the file.
+    if (_paused)
+        return;
     _peak = [AudioRecorder peakOfBuffer:buffer];
     if (_writeFailed)
         return;
@@ -382,7 +415,7 @@ static AudioObjectID DeviceForUID(NSString *uid) {
     if (hardware.sampleRate == _hardwareSampleRate && hardware.channelCount == _hardwareChannelCount) {
         AudioUnitSetProperty(input.audioUnit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1,
                              &_streamFormat, sizeof(_streamFormat));
-        if (_engine.isRunning || [_engine startAndReturnError:NULL])
+        if (_paused || _engine.isRunning || [_engine startAndReturnError:NULL])
             return;
     }
     [self failWithError:RecorderError(NSLocalizedString(
@@ -395,6 +428,36 @@ static AudioObjectID DeviceForUID(NSString *uid) {
     [self stop];
     if (self.failureHandler)
         self.failureHandler(error);
+}
+
+- (void)pause {
+    if (!_engine || _paused)
+        return;
+    _paused = true;
+    [_engine pause];
+    _peak = 0;
+}
+
+- (BOOL)resumeAndReturnError:(NSError **)error {
+    if (!_engine || !_paused)
+        return _engine != nil;
+    // The device may have changed format while paused; resuming then would record garbled audio.
+    AVAudioFormat *hardware = [_engine.inputNode inputFormatForBus:0];
+    if (hardware.sampleRate != _hardwareSampleRate || hardware.channelCount != _hardwareChannelCount) {
+        if (error)
+            *error = RecorderError(NSLocalizedString(
+                @"The input device changed its configuration while paused, so the recording can't continue. "
+                @"Stop to save it and start a new recording.", nil));
+        return NO;
+    }
+    AudioUnitSetProperty(_engine.inputNode.audioUnit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1,
+                         &_streamFormat, sizeof(_streamFormat));
+    _paused = false;
+    if (![_engine startAndReturnError:error]) {
+        _paused = true;
+        return NO;
+    }
+    return YES;
 }
 
 - (void)stop {
@@ -411,6 +474,7 @@ static AudioObjectID DeviceForUID(NSString *uid) {
     _converter = nil;
     _source = nil;
     _peak = 0;
+    _paused = false;
 }
 
 - (void)dealloc {

@@ -25,6 +25,10 @@ typedef NS_ENUM(NSInteger, RecordingSourceKind) {
 + (NSURL *)recordingsDirectory;
 + (void)setRecordingsDirectory:(nullable NSURL *)directory;
 + (NSString *)fileNameForSourceName:(NSString *)sourceName date:(NSDate *)date;
+// The M4A file name for a name the user typed (extension optional), or nil if nothing usable remains.
++ (nullable NSString *)fileNameForUserEnteredName:(NSString *)name;
+// `fileName` in `directory`, numbered ("Name 2.m4a") if it or its transcript already exists.
++ (NSURL *)availableRecordingURLInDirectory:(NSURL *)directory fileName:(NSString *)fileName;
 // The live transcript next to a recording: same folder and name, with a .txt extension.
 + (NSURL *)transcriptURLForRecordingURL:(NSURL *)recordingURL;
 // One transcript file line, e.g. "[00:01:23] Hello everyone.\n".
@@ -45,6 +49,8 @@ typedef void (^AudioRecorderBufferObserver)(AVAudioPCMBuffer *buffer, AVAudioTim
 + (float)peakOfBuffer:(AVAudioPCMBuffer *)buffer;
 
 @property(nonatomic, readonly, getter=isRecording) BOOL recording;
+// A paused recording is still recording: the file stays open and resume continues writing to it.
+@property(nonatomic, readonly, getter=isPaused) BOOL paused;
 @property(nonatomic, readonly, nullable) NSURL *fileURL;
 // Linear peak (0...1) of the most recent audio, safe to read from the main thread.
 @property(nonatomic, readonly) float peakLevel;
@@ -55,6 +61,8 @@ typedef void (^AudioRecorderBufferObserver)(AVAudioPCMBuffer *buffer, AVAudioTim
 @property(nonatomic, copy, nullable) void (^failureHandler)(NSError *error);
 
 - (BOOL)startRecordingSource:(RecordingSource *)source toURL:(NSURL *)url error:(NSError **)error;
+- (void)pause;
+- (BOOL)resumeAndReturnError:(NSError **)error;
 - (void)stop;
 @end
 

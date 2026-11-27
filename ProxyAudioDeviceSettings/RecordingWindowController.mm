@@ -30,6 +30,7 @@ static NSTextField *RecLabel(NSView *parent, NSString *text, NSRect frame, CGFlo
     NSArray<RecordingSource *> *_sources;
     NSPopUpButton *_sourcePopup;
     NSButton *_recordButton;
+    NSButton *_stopButton;
     NSTextField *_elapsedLabel;
     NSLevelIndicator *_levelIndicator;
     NSTextField *_statusLabel;
@@ -127,13 +128,20 @@ static NSTextField *RecLabel(NSView *parent, NSString *text, NSRect frame, CGFlo
     _sourcePopup.autoresizingMask = NSViewWidthSizable;
     [top addSubview:_sourcePopup];
 
+    // Record when idle; Pause/Resume while recording, with Stop next to it.
     _recordButton = [NSButton buttonWithTitle:NSLocalizedString(@"Record", nil) target:self
-                                       action:@selector(toggleRecording:)];
-    _recordButton.frame = NSMakeRect(92, 180, 120, 32);
+                                       action:@selector(recordOrPause:)];
+    _recordButton.frame = NSMakeRect(92, 180, 110, 32);
     _recordButton.keyEquivalent = @" ";
     [top addSubview:_recordButton];
+    _stopButton = [NSButton buttonWithTitle:NSLocalizedString(@"Stop", nil) target:self
+                                     action:@selector(stopRecording:)];
+    _stopButton.frame = NSMakeRect(204, 180, 110, 32);
+    _stopButton.keyEquivalent = @".";
+    _stopButton.keyEquivalentModifierMask = NSEventModifierFlagCommand;
+    [top addSubview:_stopButton];
 
-    _elapsedLabel = RecLabel(top, @"00:00:00", NSMakeRect(226, 186, 120, 22), 15);
+    _elapsedLabel = RecLabel(top, @"00:00:00", NSMakeRect(330, 186, 120, 22), 15);
     _elapsedLabel.font = [NSFont monospacedDigitSystemFontOfSize:15 weight:NSFontWeightRegular];
 
     RecLabel(top, NSLocalizedString(@"Level:", nil), NSMakeRect(20, 152, 70, 20), 13).alignment =
@@ -520,8 +528,14 @@ static NSTextField *RecLabel(NSView *parent, NSString *text, NSRect frame, CGFlo
 
 - (void)updateControls {
     BOOL recording = _recorder.isRecording;
-    _recordButton.title = recording ? NSLocalizedString(@"Stop", nil) : NSLocalizedString(@"Record", nil);
+    if (!recording)
+        _recordButton.title = NSLocalizedString(@"Record", nil);
+    else if (_recorder.isPaused)
+        _recordButton.title = NSLocalizedString(@"Resume", nil);
+    else
+        _recordButton.title = NSLocalizedString(@"Pause", nil);
     _recordButton.enabled = recording || [self selectedSource] != nil;
+    _stopButton.hidden = !recording;
     _sourcePopup.enabled = !recording;
     _languagePopup.enabled = _transcriberClass && !_transcriber && _languagePopup.selectedItem.representedObject;
     if (!recording) {
@@ -549,24 +563,81 @@ static NSTextField *RecLabel(NSView *parent, NSString *text, NSRect frame, CGFlo
     [self updateControls];
 }
 
-- (void)toggleRecording:(id)sender {
-    if (_recorder.isRecording)
-        [self stopRecording];
+- (void)recordOrPause:(id)sender {
+    if (!_recorder.isRecording)
+        [self promptForRecordingName];
+    else if (_recorder.isPaused)
+        [self resumeRecording];
     else
-        [self requestPermissionAndStart];
+        [self pauseRecording];
 }
 
-- (void)requestPermissionAndStart {
+- (void)stopRecording:(id)sender {
+    [self stopRecording];
+}
+
+- (void)pauseRecording {
+    [_recorder pause];
+    _statusLabel.stringValue = [NSString stringWithFormat:NSLocalizedString(@"Paused: %@", nil),
+                                                          _recorder.fileURL.lastPathComponent];
+    [self updateMeter:nil];
+    [self updateControls];
+}
+
+- (void)resumeRecording {
+    NSError *error = nil;
+    if (![_recorder resumeAndReturnError:&error]) {
+        [self presentError:error modalForWindow:self.window delegate:nil didPresentSelector:NULL contextInfo:NULL];
+        return;
+    }
+    _statusLabel.stringValue = [NSString stringWithFormat:NSLocalizedString(@"Recording to %@", nil),
+                                                          _recorder.fileURL.lastPathComponent];
+    [self updateControls];
+}
+
+- (NSString *)defaultRecordingName {
+    RecordingSource *source = [self selectedSource];
+    return [RecordingSettings fileNameForSourceName:source.name date:[NSDate date]].stringByDeletingPathExtension;
+}
+
+// Asks for the recording's name, prefilled with the default and selected so typing replaces it.
+- (void)promptForRecordingName {
+    if (![self selectedSource] || self.window.attachedSheet)
+        return;
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = NSLocalizedString(@"Name this recording", nil);
+    alert.informativeText = [NSString stringWithFormat:NSLocalizedString(@"It's saved in %@.", nil),
+                                                       [[RecordingSettings recordingsDirectory].path
+                                                           stringByAbbreviatingWithTildeInPath]];
+    [alert addButtonWithTitle:NSLocalizedString(@"Record", nil)];
+    [alert addButtonWithTitle:NSLocalizedString(@"Cancel", nil)];
+    NSTextField *field = [NSTextField textFieldWithString:[self defaultRecordingName]];
+    field.frame = NSMakeRect(0, 0, 320, 24);
+    field.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    field.accessibilityLabel = NSLocalizedString(@"Recording name", nil);
+    alert.accessoryView = field;
+    [alert layout];
+    alert.window.initialFirstResponder = field;
+    [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
+        if (response != NSAlertFirstButtonReturn)
+            return;
+        NSString *fileName = [RecordingSettings fileNameForUserEnteredName:field.stringValue]
+                                 ?: [[self defaultRecordingName] stringByAppendingPathExtension:@"m4a"];
+        [self requestPermissionAndStartWithFileName:fileName];
+    }];
+}
+
+- (void)requestPermissionAndStartWithFileName:(NSString *)fileName {
     switch ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeAudio]) {
         case AVAuthorizationStatusAuthorized:
-            [self startRecording];
+            [self startRecordingWithFileName:fileName];
             break;
         case AVAuthorizationStatusNotDetermined: {
             __weak RecordingWindowController *weakSelf = self;
             [AVCaptureDevice requestAccessForMediaType:AVMediaTypeAudio completionHandler:^(BOOL granted) {
                 dispatch_async(dispatch_get_main_queue(), ^{
                     if (granted)
-                        [weakSelf startRecording];
+                        [weakSelf startRecordingWithFileName:fileName];
                     else
                         [weakSelf showPermissionDenied];
                 });
@@ -594,7 +665,7 @@ static NSTextField *RecLabel(NSView *parent, NSString *text, NSRect frame, CGFlo
     }];
 }
 
-- (void)startRecording {
+- (void)startRecordingWithFileName:(NSString *)fileName {
     RecordingSource *source = [self selectedSource];
     if (!source || _recorder.isRecording)
         return;
@@ -606,8 +677,7 @@ static NSTextField *RecLabel(NSView *parent, NSString *text, NSRect frame, CGFlo
         [self presentError:error modalForWindow:self.window delegate:nil didPresentSelector:NULL contextInfo:NULL];
         return;
     }
-    NSURL *url = [folder URLByAppendingPathComponent:[RecordingSettings fileNameForSourceName:source.name
-                                                                                         date:[NSDate date]]];
+    NSURL *url = [RecordingSettings availableRecordingURLInDirectory:folder fileName:fileName];
     if (![_recorder startRecordingSource:source toURL:url error:&error]) {
         [self presentError:error modalForWindow:self.window delegate:nil didPresentSelector:NULL contextInfo:NULL];
         return;

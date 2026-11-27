@@ -1,5 +1,6 @@
 #import "../ProxyAudioDeviceSettings/AppDelegate.h"
 #import "../ProxyAudioDeviceSettings/EqualizerWindowController.h"
+#import "../ProxyAudioDeviceSettings/AudioRecorder.h"
 #include "../shared/AudioDevice.h"
 #include "../shared/EqualizerSettings.h"
 #include <AudioToolbox/AudioHardwareService.h>
@@ -160,6 +161,31 @@ int main(int argc, const char *argv[]) {
             [disclosure performClick:nil];
             require(transcript.hidden && recorder.window.contentView.frame.size.height == collapsedHeight,
                     "Collapsing must shrink the window back");
+            NSButton *recordButton = [recorder valueForKey:@"recordButton"];
+            NSButton *stopButton = [recorder valueForKey:@"stopButton"];
+            require([recordButton.title isEqualToString:@"Record"] && stopButton.hidden,
+                    "Stop must only appear while recording");
+            {
+                NSPopUpButton *sourcePopup = [recorder valueForKey:@"sourcePopup"];
+                RecordingSource *fake = [AudioRecorder sourcesForDevices:@[
+                    @{@"uid": @"test-mic", @"name": @"Test Mic", @"inputChannels": @1}
+                ]].firstObject;
+                [sourcePopup removeAllItems];
+                [sourcePopup.menu addItemWithTitle:fake.name action:NULL keyEquivalent:@""].representedObject = fake;
+                [sourcePopup selectItemAtIndex:0];
+                [recorder performSelector:@selector(updateControls)];
+                require(recordButton.enabled, "Record must be enabled when a source is selected");
+                [recordButton performClick:nil];
+                [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.3]];
+                NSWindow *sheet = recorder.window.attachedSheet;
+                NSText *editor = (NSText *)sheet.firstResponder;
+                require(sheet && [editor isKindOfClass:[NSText class]]
+                            && [editor.string hasPrefix:@"Recording "] && [editor.string hasSuffix:@" - Test Mic"]
+                            && editor.selectedRange.location == 0 && editor.selectedRange.length == editor.string.length,
+                        "Record must ask for a name, prefilled with the default and fully selected");
+                [recorder.window endSheet:sheet returnCode:NSAlertSecondButtonReturn];
+                require(![[recorder valueForKey:@"recording"] boolValue], "Cancelling the name must not record");
+            }
             [recorder close];
             require(!settingsWindow.visible, "Launch must not open the settings window");
             require(![delegate applicationShouldTerminateAfterLastWindowClosed:NSApp],
